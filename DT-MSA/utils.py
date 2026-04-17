@@ -1,8 +1,8 @@
 import sys
 import numpy as np
 import torch
-from dataloader_iemocap import IEMOCAPDataset
 from dataloader_cmumosi import CMUMOSIDataset
+from dataloader_sims import SIMSDataset
 from torch.utils.data import DataLoader
 from torch.utils.data.sampler import SubsetRandomSampler
 from model_expert_softmoe import MoMKE
@@ -23,12 +23,12 @@ class Logger(object):
 
 
 def get_loaders(audio_root, text_root, video_root, num_folder, dataset, batch_size, num_workers):
-    ## CMU datasets
-    if dataset in ['CMUMOSI', 'CMUMOSEI']:
-        dataset = CMUMOSIDataset(label_path=config.PATH_TO_LABEL[dataset],
-                                 audio_root=audio_root,
-                                 text_root=text_root,
-                                 video_root=video_root)
+    if dataset in ['CMUMOSI', 'CMUMOSEI', 'SIMS']:
+        dataset_class = SIMSDataset if dataset == 'SIMS' else CMUMOSIDataset
+        dataset = dataset_class(label_path=config.PATH_TO_LABEL[dataset],
+                                audio_root=audio_root,
+                                text_root=text_root,
+                                video_root=video_root)
         trainNum = len(dataset.trainVids)
         valNum = len(dataset.valVids)
         testNum = len(dataset.testVids)
@@ -55,54 +55,7 @@ def get_loaders(audio_root, text_root, video_root, num_folder, dataset, batch_si
         adim, tdim, vdim = dataset.get_featDim()
         return train_loaders, test_loaders, adim, tdim, vdim
 
-
-    ## IEMOCAP dataset
-    if dataset in ['IEMOCAPFour', 'IEMOCAPSix']: ## five folder cross-validation, each fold contains (train, test)
-        dataset = IEMOCAPDataset(label_path=config.PATH_TO_LABEL[dataset],
-                                 audio_root=audio_root,
-                                 text_root=text_root,
-                                 video_root=video_root)
-
-        ## gain index for cross-validation
-        session_to_idx = {}
-        for idx, vid in enumerate(dataset.vids):
-            session = int(vid[4]) - 1
-            if session not in session_to_idx: session_to_idx[session] = []
-            session_to_idx[session].append(idx)
-        assert len(session_to_idx) == num_folder, f'Must split into five folder'
-
-        train_test_idxs = []
-        for ii in range(num_folder): # ii in [0, 4]
-            test_idxs = session_to_idx[ii]
-            train_idxs = []
-            for jj in range(num_folder):
-                if jj != ii: train_idxs.extend(session_to_idx[jj])
-            train_test_idxs.append([train_idxs, test_idxs])
-
-        ## gain train and test loaders
-        train_loaders = []
-        test_loaders = []
-        for ii in range(len(train_test_idxs)):
-            train_idxs = train_test_idxs[ii][0]
-            test_idxs = train_test_idxs[ii][1]
-            train_loader = DataLoader(dataset,
-                                      batch_size=batch_size,
-                                      sampler=SubsetRandomSampler(train_idxs), # random sampler will shuffle index
-                                      collate_fn=dataset.collate_fn,
-                                      num_workers=num_workers,
-                                      pin_memory=False)
-            test_loader = DataLoader(dataset,
-                                     batch_size=batch_size,
-                                     sampler=SubsetRandomSampler(test_idxs),
-                                     collate_fn=dataset.collate_fn,
-                                     num_workers=num_workers,
-                                     pin_memory=False)
-            train_loaders.append(train_loader)
-            test_loaders.append(test_loader)
-
-        ## return loaders
-        adim, tdim, vdim = dataset.get_featDim()
-        return train_loaders, test_loaders, adim, tdim, vdim
+    raise ValueError(f'Unsupported dataset: {dataset}')
 
 
 def build_model(args, adim, tdim, vdim):

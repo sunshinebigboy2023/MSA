@@ -64,7 +64,7 @@ class _FakePredictor:
     def __init__(self):
         self.calls = []
 
-    def predict_from_features(self, audio_feature=None, text_feature=None, video_feature=None, task_id=None):
+    def predict_from_features(self, audio_feature=None, text_feature=None, video_feature=None, task_id=None, dataset=None):
         used = []
         if audio_feature is not None:
             used.append("audio")

@@ -14,17 +14,34 @@ The service automatically routes to condition-specific checkpoints discovered un
 
 - `a`: audio only.
 - `t`: text only.
+- `v`: video only.
 - `at`: audio + text.
+- `av`: audio + video.
+- `tv`: text + video.
 - `atv`: audio + text + video.
 
-The response result includes `modelCondition` so callers can confirm which checkpoint was used.
+The service also detects text language before inference:
+
+- Chinese text/transcript routes to `SIMS`.
+- English or non-Chinese text routes to `CMUMOSI`.
+- Inputs without text evidence default to `CMUMOSI`, unless the request includes `"language":"zh"` or `"language":"en"`.
+
+The response result includes `language`, `modelDataset`, and `modelCondition` so callers can confirm which checkpoint was used.
 
 Text only:
 
 ```powershell
 curl -X POST http://127.0.0.1:8000/analyze `
   -H "Content-Type: application/json" `
-  -d "{\"text\":\"这个视频让我很难过\"}"
+  -d "{\"text\":\"我很高兴\"}"
+```
+
+English text:
+
+```powershell
+curl -X POST http://127.0.0.1:8000/analyze `
+  -H "Content-Type: application/json" `
+  -d "{\"text\":\"I am happy\"}"
 ```
 
 Video only:
@@ -40,7 +57,15 @@ Video with manual text:
 ```powershell
 curl -X POST http://127.0.0.1:8000/analyze `
   -H "Content-Type: application/json" `
-  -d "{\"videoFile\":\"dataset/sims/0001.mp4\",\"text\":\"我不想再跟你吵\"}"
+  -d "{\"videoFile\":\"dataset/SIMS/Raw/video_0001/0001.mp4\",\"text\":\"我不想嫁给李茶\"}"
+```
+
+Force Chinese model when no text is available:
+
+```powershell
+curl -X POST http://127.0.0.1:8000/analyze `
+  -H "Content-Type: application/json" `
+  -d "{\"videoFile\":\"dataset/SIMS/Raw/video_0001/0001.mp4\",\"language\":\"zh\"}"
 ```
 
 Audio only:
@@ -106,6 +131,8 @@ Result fields include:
 - `error`
 - `transcript`
 - `featureStatus`
+- `language`
+- `modelDataset`
 - `modelCondition`
 - `rawInputs`
 - `processingTimeMs`

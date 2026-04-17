@@ -35,6 +35,11 @@ class _FakeAudioFeatureService:
         return None
 
 
+class _FakeVideoFeatureService:
+    def extract(self, video_path):
+        return None
+
+
 class _FakePrediction:
     def to_dict(self):
         return {"message": "success", "usedModalities": ["text"]}
@@ -44,7 +49,7 @@ class _FakePredictor:
     def __init__(self):
         self.text_feature = None
 
-    def predict_from_features(self, audio_feature=None, text_feature=None, video_feature=None, task_id=None):
+    def predict_from_features(self, audio_feature=None, text_feature=None, video_feature=None, task_id=None, dataset=None):
         self.text_feature = text_feature
         return _FakePrediction()
 
@@ -61,6 +66,7 @@ class AnalysisServiceMediaTests(unittest.TestCase):
         service._media_service = _FakeMediaService()
         service._transcription_service = _FakeTranscriptionService()
         service._audio_feature_service = _FakeAudioFeatureService()
+        service._video_feature_service = _FakeVideoFeatureService()
 
         task = service.submit({"videoFile": "dataset/sims/0001.mp4"})
         result = service.run_task(task.task_id)

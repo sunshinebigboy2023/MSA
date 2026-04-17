@@ -34,8 +34,7 @@ def _first_existing_path(*candidates: Path) -> Path:
 _DATASET_ROOTS = {
     "CMUMOSI": _first_existing_dir(ROOT_DIR / "dataset" / "CMUMOSI", ROOT_DIR / "GCNet" / "dataset" / "CMUMOSI"),
     "CMUMOSEI": _first_existing_dir(ROOT_DIR / "dataset" / "CMUMOSEI", ROOT_DIR / "GCNet" / "dataset" / "CMUMOSEI"),
-    "IEMOCAPSix": _first_existing_dir(ROOT_DIR / "dataset" / "IEMOCAP", ROOT_DIR / "GCNet" / "dataset" / "IEMOCAP"),
-    "IEMOCAPFour": _first_existing_dir(ROOT_DIR / "dataset" / "IEMOCAP", ROOT_DIR / "GCNet" / "dataset" / "IEMOCAP"),
+    "SIMS": _first_existing_dir(ROOT_DIR / "dataset" / "SIMS", ROOT_DIR / "GCNet" / "dataset" / "SIMS"),
 }
 
 PATH_TO_RAW_AUDIO = {
@@ -46,8 +45,7 @@ PATH_TO_RAW_AUDIO = {
 PATH_TO_RAW_FACE = {
     "CMUMOSI": str(_DATASET_ROOTS["CMUMOSI"] / "openface_face"),
     "CMUMOSEI": str(_DATASET_ROOTS["CMUMOSEI"] / "openface_face"),
-    "IEMOCAPSix": str(_DATASET_ROOTS["IEMOCAPSix"] / "subvideofaces"),
-    "IEMOCAPFour": str(_DATASET_ROOTS["IEMOCAPFour"] / "subvideofaces"),
+    "SIMS": str(_DATASET_ROOTS["SIMS"] / "openface_face"),
 }
 
 PATH_TO_TRANSCRIPTIONS = {
@@ -63,8 +61,7 @@ PATH_TO_FEATURES = {
 PATH_TO_LABEL = {
     "CMUMOSI": str(_first_existing_path(ROOT_DIR / "dataset" / "CMUMOSI" / "CMUMOSI_features_raw_2way.pkl", ROOT_DIR / "GCNet" / "dataset" / "CMUMOSI" / "CMUMOSI_features_raw_2way.pkl")),
     "CMUMOSEI": str(_first_existing_path(ROOT_DIR / "dataset" / "CMUMOSEI" / "CMUMOSEI_features_raw_2way.pkl", ROOT_DIR / "GCNet" / "dataset" / "CMUMOSEI" / "CMUMOSEI_features_raw_2way.pkl")),
-    "IEMOCAPSix": str(_first_existing_path(ROOT_DIR / "dataset" / "IEMOCAP" / "IEMOCAP_features_raw_6way.pkl", ROOT_DIR / "GCNet" / "dataset" / "IEMOCAP" / "IEMOCAP_features_raw_6way.pkl")),
-    "IEMOCAPFour": str(_first_existing_path(ROOT_DIR / "dataset" / "IEMOCAP" / "IEMOCAP_features_raw_4way.pkl", ROOT_DIR / "GCNet" / "dataset" / "IEMOCAP" / "IEMOCAP_features_raw_4way.pkl")),
+    "SIMS": str(_first_existing_path(ROOT_DIR / "dataset" / "SIMS" / "label.csv", ROOT_DIR / "GCNet" / "dataset" / "SIMS" / "label.csv")),
 }
 
 PATH_TO_PRETRAINED_MODELS = str(ROOT_DIR / "tools")

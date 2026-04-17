@@ -5,10 +5,10 @@ import argparse
 import numpy as np
 import torch
 import torch.optim as optim
-from sklearn.metrics import f1_score, accuracy_score, recall_score
+from sklearn.metrics import f1_score, accuracy_score
 import sys
 from utils import Logger, get_loaders, build_model, generate_mask, generate_inputs
-from loss import MaskedCELoss, MaskedMSELoss
+from loss import MaskedMSELoss
 import os
 import warnings
 sys.path.append('./')
@@ -16,7 +16,15 @@ warnings.filterwarnings("ignore")
 import config
 
 
-def train_or_eval_model(args, model, reg_loss, cls_loss, dataloader, optimizer=None, train=False, first_stage=True, mark='train'):
+REGRESSION_DATASETS = ['CMUMOSI', 'CMUMOSEI', 'SIMS']
+DEFAULT_FEATURES = {
+    'CMUMOSI': ('wav2vec-large-c-UTT', 'deberta-large-4-UTT', 'manet_UTT'),
+    'CMUMOSEI': ('wav2vec-large-c-UTT', 'deberta-large-4-UTT', 'manet_UTT'),
+    'SIMS': ('wav2vec-large-c-UTT', 'deberta-large-4-UTT', 'manet_UTT'),
+}
+
+
+def train_or_eval_model(args, model, reg_loss, dataloader, optimizer=None, train=False, first_stage=True, mark='train'):
     weight = []
     preds, preds_a, preds_t, preds_v, masks, labels = [], [], [], [], [], []
     losses, losses1, losses2, losses3 = [], [], [], []
@@ -116,20 +124,15 @@ def train_or_eval_model(args, model, reg_loss, cls_loss, dataloader, optimizer=N
         lp_ = out.view(-1, out.size(2)) # [batch*seq_len, n_classes]
         lp_a, lp_t, lp_v = out_a.view(-1, out_a.size(2)), out_t.view(-1, out_t.size(2)), out_v.view(-1, out_v.size(2))
         labels_ = label.view(-1) # [batch*seq_len]
-        if dataset in ['IEMOCAPFour', 'IEMOCAPSix']:
-            if first_stage:
-                loss_a = cls_loss(lp_a, labels_, umask)
-                loss_t = cls_loss(lp_t, labels_, umask)
-                loss_v = cls_loss(lp_v, labels_, umask)
-            else:
-                loss = cls_loss(lp_, labels_, umask)
-        if dataset in ['CMUMOSI', 'CMUMOSEI']:
+        if dataset in REGRESSION_DATASETS:
             if first_stage:
                 loss_a = reg_loss(lp_a, labels_, umask)
                 loss_t = reg_loss(lp_t, labels_, umask)
                 loss_v = reg_loss(lp_v, labels_, umask)
             else:
                 loss = reg_loss(lp_, labels_, umask)
+        else:
+            raise ValueError(f'Unsupported dataset: {dataset}')
 
         ## save batch results
         preds_a.append(lp_a.data.cpu().numpy())
@@ -158,23 +161,7 @@ def train_or_eval_model(args, model, reg_loss, cls_loss, dataloader, optimizer=N
     labels = np.concatenate(labels)
     masks  = np.concatenate(masks)
 
-    # all
-    if dataset in ['IEMOCAPFour', 'IEMOCAPSix']:
-        preds = np.argmax(preds, 1)
-        preds_a = np.argmax(preds_a, 1)
-        preds_t = np.argmax(preds_t, 1)
-        preds_v = np.argmax(preds_v, 1)
-        avg_loss = round(np.sum(losses)/np.sum(masks), 4)
-        avg_accuracy = accuracy_score(labels, preds, sample_weight=masks)
-        avg_fscore = f1_score(labels, preds, sample_weight=masks, average='weighted')
-        mae = 0
-        ua = recall_score(labels, preds, sample_weight=masks, average='macro')
-        avg_acc_a = accuracy_score(labels, preds_a, sample_weight=masks)
-        avg_acc_t = accuracy_score(labels, preds_t, sample_weight=masks)
-        avg_acc_v = accuracy_score(labels, preds_v, sample_weight=masks)
-        return mae, ua, avg_accuracy, avg_fscore, [avg_acc_a, avg_acc_t, avg_acc_v], vidnames, avg_loss, weight
-
-    elif dataset in ['CMUMOSI', 'CMUMOSEI']:
+    if dataset in REGRESSION_DATASETS:
         non_zeros = np.array([i for i, e in enumerate(labels) if e != 0]) # remove 0, and remove mask
         avg_loss = round(np.sum(losses)/np.sum(masks), 4)
         avg_accuracy = accuracy_score((labels[non_zeros] > 0), (preds[non_zeros] > 0))
@@ -185,6 +172,7 @@ def train_or_eval_model(args, model, reg_loss, cls_loss, dataloader, optimizer=N
         avg_acc_t = accuracy_score((labels[non_zeros] > 0), (preds_t[non_zeros] > 0))
         avg_acc_v = accuracy_score((labels[non_zeros] > 0), (preds_v[non_zeros] > 0))
         return mae, corr, avg_accuracy, avg_fscore, [avg_acc_a, avg_acc_t, avg_acc_v], vidnames, avg_loss, weight
+    raise ValueError(f'Unsupported dataset: {dataset}')
 
 
 
@@ -196,7 +184,7 @@ if __name__ == '__main__':
     parser.add_argument('--audio-feature', type=str, default=None, help='audio feature name')
     parser.add_argument('--text-feature', type=str, default=None, help='text feature name')
     parser.add_argument('--video-feature', type=str, default=None, help='video feature name')
-    parser.add_argument('--dataset', type=str, default='IEMOCAPFour', help='dataset type')
+    parser.add_argument('--dataset', type=str, default='SIMS', choices=REGRESSION_DATASETS, help='dataset type')
 
     ## Params for model
     parser.add_argument('--time-attn', action='store_true', default=False, help='whether to use nodal attention in graph model: Equation 4,5,6 in Paper')
@@ -244,24 +232,18 @@ if __name__ == '__main__':
 
 
     ## dataset
-    if args.dataset in ['CMUMOSI', 'CMUMOSEI']:
-        args.num_folder = 1
-        args.n_classes = 1
-        args.n_speakers = 1
-    elif args.dataset == 'IEMOCAPFour':
-        args.num_folder = 5
-        args.n_classes = 4
-        args.n_speakers = 2
-    elif args.dataset == 'IEMOCAPSix':
-        args.num_folder = 5
-        args.n_classes = 6
-        args.n_speakers = 2
+    args.num_folder = 1
+    args.n_classes = 1
+    args.n_speakers = 1
     cuda = torch.cuda.is_available() and not args.no_cuda
     print(args)
 
     ## reading data
     print (f'====== Reading Data =======')
-    audio_feature, text_feature, video_feature = args.audio_feature, args.text_feature, args.video_feature
+    default_audio_feature, default_text_feature, default_video_feature = DEFAULT_FEATURES[args.dataset]
+    audio_feature = args.audio_feature or default_audio_feature
+    text_feature = args.text_feature or default_text_feature
+    video_feature = args.video_feature or default_video_feature
     audio_root = os.path.join(config.PATH_TO_FEATURES[args.dataset], audio_feature)
     text_root = os.path.join(config.PATH_TO_FEATURES[args.dataset], text_feature)
     video_root = os.path.join(config.PATH_TO_FEATURES[args.dataset], video_feature)
@@ -295,7 +277,6 @@ if __name__ == '__main__':
         print (f'Step1: build model (each folder has its own model)')
         model = build_model(args, adim, tdim, vdim)
         reg_loss = MaskedMSELoss()
-        cls_loss = MaskedCELoss()
         if cuda:
             model.to(device)
         optimizer = optim.Adam([{'params': model.parameters(), 'lr': args.lr, 'weight_decay': args.l2}])
@@ -311,10 +292,10 @@ if __name__ == '__main__':
         print("------- Starting the first stage! -------")
         for epoch in range(args.epochs):
             first_stage = True if epoch < args.stage_epoch else False
-            ## training and testing (!!! if IEMOCAP, the ua is equal to corr !!!)
-            train_mae, train_corr, train_acc, train_fscore, train_acc_atv, train_names, train_loss, weight_train = train_or_eval_model(args, model, reg_loss, cls_loss, train_loader, \
+            ## training and testing
+            train_mae, train_corr, train_acc, train_fscore, train_acc_atv, train_names, train_loss, weight_train = train_or_eval_model(args, model, reg_loss, train_loader, \
                                                                             optimizer=optimizer, train=True, first_stage=first_stage, mark='train')
-            test_mae, test_corr, test_acc, test_fscore, test_acc_atv, test_names, test_loss, weight_test = train_or_eval_model(args, model, reg_loss, cls_loss, test_loader, \
+            test_mae, test_corr, test_acc, test_fscore, test_acc_atv, test_names, test_loss, weight_test = train_or_eval_model(args, model, reg_loss, test_loader, \
                                                                             optimizer=None, train=False, first_stage=first_stage, mark='test')
 
 
@@ -367,10 +348,7 @@ if __name__ == '__main__':
         print("-" * 80)
 
         print(f'Step3: saving and testing on the {ii+1} folder')
-        if args.dataset in ['CMUMOSI', 'CMUMOSEI']:
-            best_index_test = np.argmax(np.array(test_fscores))
-        if args.dataset in ['IEMOCAPFour', 'IEMOCAPSix']:
-            best_index_test = np.argmax(np.array(test_accs))
+        best_index_test = np.argmax(np.array(test_fscores))
 
 
         bestmae = test_maes[best_index_test]
@@ -386,19 +364,11 @@ if __name__ == '__main__':
         folder_model.append(bestmodel)
         end_time = time.time()
 
-
-        if args.dataset in ['CMUMOSI', 'CMUMOSEI']:
-            print(f"The best(acc) epoch of test_condition ({args.test_condition}): {best_index_test} --test_mae {bestmae} --test_corr {bestcorr} --test_fscores {bestf1} --test_acc {bestacc}.")
-            print(f'>>>>> Finish: training on the {ii+1} folder, duration: {end_time - start_time} >>>>>')
-        if args.dataset in ['IEMOCAPFour', 'IEMOCAPSix']:
-            print(f"The best(acc) epoch of test_condition ({args.test_condition}): {best_index_test} --test_acc {bestacc} --test_ua {bestcorr}.")
-            print(f'>>>>> Finish: training on the {ii+1} folder, duration: {end_time - start_time} >>>>>')
+        print(f"The best(acc) epoch of test_condition ({args.test_condition}): {best_index_test} --test_mae {bestmae} --test_corr {bestcorr} --test_fscores {bestf1} --test_acc {bestacc}.")
+        print(f'>>>>> Finish: training on the {ii+1} folder, duration: {end_time - start_time} >>>>>')
 
     print('-'*80)
-    if args.dataset in ['CMUMOSI', 'CMUMOSEI']:
-        print(f"Folder avg: test_condition ({args.test_condition}) --test_mae {np.mean(folder_mae)} --test_corr {np.mean(folder_corr)} --test_fscores {np.mean(folder_f1)} --test_acc{np.mean(folder_acc)}")
-    if args.dataset in ['IEMOCAPFour', 'IEMOCAPSix']:
-        print(f"Folder avg: test_condition ({args.test_condition}) --test_acc{np.mean(folder_acc)} --test_ua {np.mean(folder_corr)}")
+    print(f"Folder avg: test_condition ({args.test_condition}) --test_mae {np.mean(folder_mae)} --test_corr {np.mean(folder_corr)} --test_fscores {np.mean(folder_f1)} --test_acc{np.mean(folder_acc)}")
 
     print (f'====== Saving =======')
     save_model = os.path.join(config.MODEL_DIR, 'main_result', f'{save_folder_name}')
@@ -412,10 +382,7 @@ if __name__ == '__main__':
     mean_corr = np.mean(np.array(folder_corr))
     mean_f1 = np.mean(np.array(folder_f1))
     mean_acc = np.mean(np.array(folder_acc))
-    if args.dataset in ['CMUMOSI', 'CMUMOSEI']:
-        res_name = f'mae-{mean_mae:.3f}_corr-{mean_corr:.3f}_f1-{mean_f1:.4f}_acc-{mean_acc:.4f}'
-    if args.dataset in ['IEMOCAPFour', 'IEMOCAPSix']:
-        res_name = f'acc-{mean_acc:.4f}_ua-{mean_corr:.4f}'
+    res_name = f'mae-{mean_mae:.3f}_corr-{mean_corr:.3f}_f1-{mean_f1:.4f}_acc-{mean_acc:.4f}'
     save_path = f'{save_model}/{suffix_name}_features-{feature_name}_{res_name}_test-condition-{args.test_condition}.pth'
     torch.save({'model': model.state_dict()}, save_path)
     print(save_path)

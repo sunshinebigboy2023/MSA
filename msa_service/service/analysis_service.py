@@ -13,6 +13,7 @@ from msa_service.service.audio_feature_service import FeatureExtractionUnavailab
 from msa_service.service.feature_service import TextFeatureExtractor
 from msa_service.service.media_service import MediaService
 from msa_service.service.predictor_service import MoMKEPredictorRegistry, condition_from_features
+from msa_service.service.language_service import dataset_for_language, detect_text_language
 from msa_service.service.transcription_service import WhisperTranscriptionService
 from msa_service.service.video_feature_service import ManetVideoFeatureService
 
@@ -75,6 +76,7 @@ class AnalysisService:
                 text_feature=features.get("text"),
                 video_feature=features.get("video"),
                 task_id=task_id,
+                dataset=metadata.get("modelDataset"),
             ).to_dict()
             result.update(metadata)
             result["modelCondition"] = condition_from_features(
@@ -94,12 +96,16 @@ class AnalysisService:
         features: Dict[str, Optional[np.ndarray]] = {"audio": None, "text": None, "video": None}
         metadata: Dict[str, Any] = {
             "transcript": None,
+            "language": "unknown",
+            "modelDataset": "CMUMOSI",
             "featureStatus": {"audio": "missing", "text": "missing", "video": "missing"},
         }
         audio_file = self._resolve_audio_source(task_id, payload)
+        language_text: Optional[str] = None
 
         text = payload.get("text")
         if text:
+            language_text = text
             self.task_dao.set_status(task_id, TASK_EXTRACTING)
             features["text"] = self.text_extractor.extract(text)
             metadata["featureStatus"]["text"] = "extracted"
@@ -109,6 +115,7 @@ class AnalysisService:
         elif audio_file:
             transcript = self._transcribe_audio(task_id, audio_file)
             metadata["transcript"] = transcript
+            language_text = transcript
             self.task_dao.set_status(task_id, TASK_EXTRACTING)
             features["text"] = self.text_extractor.extract(transcript)
             metadata["featureStatus"]["text"] = "extracted_from_transcript"
@@ -130,7 +137,20 @@ class AnalysisService:
         if not any(value is not None for value in features.values()):
             raise ValueError("At least one modality input is required")
 
+        language = self._resolve_language(payload, language_text)
+        metadata["language"] = language
+        metadata["modelDataset"] = dataset_for_language(language)
+
         return features, metadata
+
+    @staticmethod
+    def _resolve_language(payload: Dict[str, Any], text: Optional[str]) -> str:
+        requested = str(payload.get("language") or "").strip().lower()
+        if requested in {"zh", "cn", "chinese", "中文", "sims"}:
+            return "zh"
+        if requested in {"en", "english", "英文", "cmumosi", "mosi"}:
+            return "en"
+        return detect_text_language(text)
 
     def _resolve_audio_source(self, task_id: str, payload: Dict[str, Any]) -> Optional[str]:
         audio_file = payload.get("audioFile")

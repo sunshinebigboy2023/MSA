@@ -15,8 +15,9 @@ import torch
 ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-if str(ROOT_DIR / "MoMKE") not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR / "MoMKE"))
+for model_dir in (ROOT_DIR / "DT-MSA", ROOT_DIR / "MoMKE"):
+    if model_dir.exists() and str(model_dir) not in sys.path:
+        sys.path.insert(0, str(model_dir))
 
 from utils import build_model  # type: ignore
 
@@ -26,6 +27,7 @@ from msa_service.domain.schemas import PredictionResult
 
 _CONDITION_PATTERN = re.compile(r"test-condition-([atv]+)\.pth$", re.IGNORECASE)
 _MODALITY_TO_CODE = {"audio": "a", "text": "t", "video": "v"}
+_DEFAULT_DATASET = "CMUMOSI"
 
 
 def _used_modalities(audio_feature=None, text_feature=None, video_feature=None):
@@ -44,19 +46,35 @@ def condition_from_features(audio_feature=None, text_feature=None, video_feature
     return "".join(_MODALITY_TO_CODE[name] for name in used)
 
 
-def discover_condition_checkpoints(source: str | os.PathLike | None = None) -> Dict[str, str]:
+def _dataset_from_checkpoint_path(path: Path) -> str:
+    text = str(path).upper()
+    if "SIMS" in text:
+        return "SIMS"
+    if "CMUMOSEI" in text or "MOSEI" in text:
+        return "CMUMOSEI"
+    if "CMUMOSI" in text or "MOSI" in text:
+        return "CMUMOSI"
+    return _DEFAULT_DATASET
+
+
+def discover_condition_checkpoints(source: str | os.PathLike | None = None) -> Dict[str, Dict[str, str]]:
     root = Path(source or Path.cwd() / "models")
     candidates = [root] if root.is_file() else [Path(path) for path in glob.glob(str(root / "**" / "*.pth"), recursive=True)]
-    discovered: Dict[str, Path] = {}
+    discovered: Dict[str, Dict[str, Path]] = {}
     for path in candidates:
         match = _CONDITION_PATTERN.search(path.name)
         if not match:
             continue
+        dataset = _dataset_from_checkpoint_path(path)
         condition = match.group(1).lower()
-        previous = discovered.get(condition)
+        dataset_paths = discovered.setdefault(dataset, {})
+        previous = dataset_paths.get(condition)
         if previous is None or path.stat().st_mtime >= previous.stat().st_mtime:
-            discovered[condition] = path
-    return {condition: str(path) for condition, path in sorted(discovered.items())}
+            dataset_paths[condition] = path
+    return {
+        dataset: {condition: str(path) for condition, path in sorted(paths.items())}
+        for dataset, paths in sorted(discovered.items())
+    }
 
 
 def _to_feature_array(feature, expected_dim: int, name: str) -> np.ndarray:
@@ -208,14 +226,28 @@ class MoMKEPredictor:
 class MoMKEPredictorRegistry:
     def __init__(
         self,
-        checkpoint_paths: Mapping[str, str],
+        checkpoint_paths: Mapping[str, str] | Mapping[str, Mapping[str, str]],
         predictor_factory: Callable[[str], MoMKEPredictor] | None = None,
     ):
-        self.checkpoint_paths = dict(checkpoint_paths)
+        self.checkpoint_paths = self._normalize_checkpoint_paths(checkpoint_paths)
         if not self.checkpoint_paths:
             raise FileNotFoundError("No condition checkpoints found")
         self._predictor_factory = predictor_factory or MoMKEPredictor.from_checkpoint
-        self._predictors: Dict[str, MoMKEPredictor] = {}
+        self._predictors: Dict[tuple[str, str], MoMKEPredictor] = {}
+
+    @staticmethod
+    def _normalize_checkpoint_paths(
+        checkpoint_paths: Mapping[str, str] | Mapping[str, Mapping[str, str]],
+    ) -> Dict[str, Dict[str, str]]:
+        paths = dict(checkpoint_paths)
+        if not paths:
+            return {}
+        if all(isinstance(value, str) for value in paths.values()):
+            return {_DEFAULT_DATASET: {str(condition): str(path) for condition, path in paths.items()}}
+        return {
+            str(dataset): {str(condition): str(path) for condition, path in dict(conditions).items()}
+            for dataset, conditions in paths.items()
+        }
 
     @classmethod
     def from_checkpoint_source(cls, source: str | os.PathLike | None = None) -> "MoMKEPredictorRegistry":
@@ -223,21 +255,47 @@ class MoMKEPredictorRegistry:
 
     @property
     def supported_conditions(self):
+        conditions = set()
+        for dataset_paths in self.checkpoint_paths.values():
+            conditions.update(dataset_paths)
+        return tuple(sorted(conditions))
+
+    @property
+    def supported_datasets(self):
         return tuple(sorted(self.checkpoint_paths))
 
-    def _predictor_for(self, condition: str) -> MoMKEPredictor:
-        if condition not in self.checkpoint_paths:
-            supported = ", ".join(self.supported_conditions)
-            raise ValueError(f"No checkpoint available for condition {condition!r}. Supported conditions: {supported}")
-        if condition not in self._predictors:
-            self._predictors[condition] = self._predictor_factory(self.checkpoint_paths[condition])
-        return self._predictors[condition]
+    def _default_dataset(self) -> str:
+        if _DEFAULT_DATASET in self.checkpoint_paths:
+            return _DEFAULT_DATASET
+        return sorted(self.checkpoint_paths)[0]
 
-    def predict_from_features(self, audio_feature=None, text_feature=None, video_feature=None, task_id: str | None = None):
+    def _predictor_for(self, dataset: str, condition: str) -> MoMKEPredictor:
+        if dataset not in self.checkpoint_paths:
+            supported = ", ".join(self.supported_datasets)
+            raise ValueError(f"No checkpoint available for dataset {dataset!r}. Supported datasets: {supported}")
+        if condition not in self.checkpoint_paths[dataset]:
+            supported = ", ".join(sorted(self.checkpoint_paths[dataset]))
+            raise ValueError(
+                f"No checkpoint available for dataset {dataset!r} and condition {condition!r}. "
+                f"Supported conditions: {supported}"
+            )
+        key = (dataset, condition)
+        if key not in self._predictors:
+            self._predictors[key] = self._predictor_factory(self.checkpoint_paths[dataset][condition])
+        return self._predictors[key]
+
+    def predict_from_features(
+        self,
+        audio_feature=None,
+        text_feature=None,
+        video_feature=None,
+        task_id: str | None = None,
+        dataset: str | None = None,
+    ):
         condition = condition_from_features(audio_feature, text_feature, video_feature)
         if not condition:
             raise ValueError("At least one modality feature is required")
-        predictor = self._predictor_for(condition)
+        predictor = self._predictor_for(dataset or self._default_dataset(), condition)
         return predictor.predict_from_features(
             audio_feature=audio_feature,
             text_feature=text_feature,

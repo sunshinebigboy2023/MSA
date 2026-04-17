@@ -19,8 +19,9 @@ class CheckpointRoutingTests(unittest.TestCase):
 
             paths = discover_condition_checkpoints(root)
 
-        self.assertEqual(set(paths), {"a", "t", "at", "atv"})
-        self.assertTrue(paths["t"].endswith("model_test-condition-t.pth"))
+        self.assertEqual(set(paths), {"CMUMOSI"})
+        self.assertEqual(set(paths["CMUMOSI"]), {"a", "t", "at", "atv"})
+        self.assertTrue(paths["CMUMOSI"]["t"].endswith("model_test-condition-t.pth"))
 
     def test_registry_selects_exact_checkpoint_for_used_modalities(self):
         from msa_service.domain.schemas import PredictionResult
@@ -111,4 +112,3 @@ class PredictorMaskTests(unittest.TestCase):
         predictor.predict_from_features(text_feature=np.ones((3,), dtype=np.float32))
 
         np.testing.assert_array_equal(model.seen_mask, np.array([[[0.0, 1.0, 0.0]]], dtype=np.float32))
-

@@ -50,7 +50,7 @@ class _FakePrediction:
 
 
 class _FakePredictor:
-    def predict_from_features(self, audio_feature=None, text_feature=None, video_feature=None, task_id=None):
+    def predict_from_features(self, audio_feature=None, text_feature=None, video_feature=None, task_id=None, dataset=None):
         return _FakePrediction()
 
 

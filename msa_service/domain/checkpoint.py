@@ -50,7 +50,10 @@ def _load_state_dict(checkpoint_path: str) -> Dict[str, torch.Tensor]:
 
 
 def _infer_dataset(checkpoint_path: str, n_classes: int) -> str:
+    checkpoint_text = checkpoint_path.upper()
     basename = os.path.basename(checkpoint_path).upper()
+    if "SIMS" in checkpoint_text:
+        return "SIMS"
     if "CMUMOSI" in basename or "MOSI" in basename:
         return "CMUMOSI"
     if "CMUMOSEI" in basename or "MOSEI" in basename:
@@ -100,4 +103,3 @@ def infer_runtime_from_checkpoint(checkpoint_path: str) -> ModelRuntime:
         feature_dims=feature_dims,
         flags=flags,
     )
-
